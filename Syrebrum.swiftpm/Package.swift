@@ -43,14 +43,7 @@ let package = Package(
         .executableTarget(
             name: "AppModule",
             path: ".",
-            // AppIcon.xcassets must stay IN the target: the icon named in
-            // appIcon: .asset("AppIcon") is looked up in the target's
-            // asset catalogs, and excluding it fails the build with
-            // "None of the input catalogs contained ... AppIcon".
-            exclude: ["Info.plist"],
-            resources: [
-                .process("AppIcon.xcassets")
-            ]
+            exclude: ["Info.plist"]
         )
     ]
 )
