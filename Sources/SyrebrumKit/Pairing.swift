@@ -58,9 +58,12 @@ public struct Pairing: Equatable, Sendable {
         guard let parts = URLComponents(string: raw),
               let scheme = parts.scheme?.lowercased(),
               (scheme == "http" || scheme == "https"),
-              let host = parts.host, !host.isEmpty,
-              isLoopbackOrPrivateIP(host)
+              let rawHost = parts.host, !rawHost.isEmpty,
+              isLoopbackOrPrivateIP(rawHost)
         else { return nil }
+        // Some Foundation versions keep the brackets on an IPv6 host.
+        let host = rawHost.hasPrefix("[") && rawHost.hasSuffix("]")
+            ? String(rawHost.dropFirst().dropLast()) : rawHost
 
         // The path must be the phone page (Android also accepts the
         // /phone/ prefix forms).
@@ -86,23 +89,44 @@ public struct Pairing: Equatable, Sendable {
 
     // MARK: - Host policy (mirrors Android's HostPolicy)
 
-    /// Loopback or private IP only. Android's checks: localhost,
-    /// *.localhost, ::1, 127.*, IPv4 private ranges, and IPv6
-    /// fc/fd/fe8–feb prefixes.
+    /// Loopback or private IP only: localhost, *.localhost, ::1,
+    /// 127.*, the IPv4 private ranges, Tailscale's 100.64.0.0/10, and
+    /// IPv6 fc/fd/fe8–feb prefixes.
+    ///
+    /// The host must really BE an IP address (or localhost). A name
+    /// that only looks like one — "10.0.0.1.example.com",
+    /// "127.example.com", "fdexample.com" — is a public host and is
+    /// refused.
     public static func isLoopbackOrPrivateIP(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        if lower == "localhost" || lower.hasSuffix(".localhost")
-            || lower == "::1" || lower.hasPrefix("127.") {
+        var lower = host.lowercased()
+        if lower.hasPrefix("["), lower.hasSuffix("]") {
+            lower = String(lower.dropFirst().dropLast())
+        }
+        if lower == "localhost" || lower.hasSuffix(".localhost") {
             return true
         }
-        if lower.hasPrefix("fc") || lower.hasPrefix("fd")
-            || ["fe8", "fe9", "fea", "feb"].contains(where: lower.hasPrefix) {
-            return true
+
+        // IPv6 literal: hex digits and colons only.
+        if lower.contains(":") {
+            let hex = Set("0123456789abcdef:")
+            guard lower.allSatisfy({ hex.contains($0) }) else { return false }
+            if lower == "::1" { return true }
+            return lower.hasPrefix("fc") || lower.hasPrefix("fd")
+                || ["fe8", "fe9", "fea", "feb"].contains(where: lower.hasPrefix)
         }
-        let octets = lower.split(separator: ".").compactMap { Int($0) }
-        guard octets.count == 4, octets.allSatisfy({ (0...255).contains($0) }) else {
-            return false
+
+        // IPv4 literal: exactly four numeric parts, each 0–255.
+        let parts = lower.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        var octets: [Int] = []
+        for part in parts {
+            guard (1...3).contains(part.count),
+                  part.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let value = Int(part), (0...255).contains(value)
+            else { return false }
+            octets.append(value)
         }
+        if octets[0] == 127 { return true }
         if octets[0] == 10 { return true }
         if octets[0] == 172 && (16...31).contains(octets[1]) { return true }
         if octets[0] == 192 && octets[1] == 168 { return true }

@@ -38,7 +38,7 @@ syrebrum-apple/
 │   ├── WebView.swift
 │   ├── Syrebrum.entitlements   # app sandbox + outgoing network
 │   └── Info.plist
-└── .github/workflows/build.yml  # CI: builds both apps on macOS
+└── .github/workflows/apple-shell-build.yml  # CI: builds both apps on macOS
 ```
 
 Shared code lives in `SyrebrumKit` (a local Swift package both Xcode
@@ -57,7 +57,7 @@ iPhone/iPad, set your Development Team in Signing & Capabilities.
 
 Note: the `.xcodeproj` files were written by hand on a Linux VM with
 no Xcode. If Xcode reports a project error on first open, the CI build
-(`.github/workflows/build.yml`) is the check that matters — fix the
+(`.github/workflows/apple-shell-build.yml`) is the check that matters — fix the
 project there, not by regenerating it locally and losing the
 hand-written structure.
 
@@ -112,7 +112,7 @@ before release if the hub address is ever fixed.
 
 ## CI
 
-`.github/workflows/build.yml` runs on every push and pull request on
+`.github/workflows/apple-shell-build.yml` runs on every push and pull request on
 `macos-latest`:
 
 - iOS app: `xcodebuild build -project Apps/iOS/Syrebrum.xcodeproj
@@ -120,8 +120,15 @@ before release if the hub address is ever fixed.
 - macOS app: `xcodebuild build -project Apps/macOS/Syrebrum.xcodeproj
   -scheme Syrebrum`
 
-Both pass `CODE_SIGNING_ALLOWED=NO`. This workflow is the test path
-for the Swift code — there is no Xcode on the Linux dev VM.
+Both pass `CODE_SIGNING_ALLOWED=NO`. A third job runs `swift test`.
+
+## Tests without a Mac
+
+`SyrebrumKit` builds and tests on Linux with the plain Swift toolchain
+(no Xcode): run `swift test` in the repo root. The tests in
+`Tests/SyrebrumKitTests` cover pairing-link parsing, the private-address
+host policy, hub URLs, the link policy and heartbeat decoding. The two
+app shells (SwiftUI + WebKit) still need the macOS CI build.
 
 ## TODO
 

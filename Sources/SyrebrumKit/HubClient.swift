@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Client for Syrebrum's devices API on the hub.
 ///
@@ -25,7 +28,11 @@ public final class HubClient {
     /// UserDefaults key for the pairing code (the `#code=` value from
     /// the phone link). The phone page stores the same code in the
     /// WebView's localStorage under `syrebrum.phone.code`.
-    public static let pairingCodeKey = "syrebrum.pairingCode"
+    ///
+    /// The key has no dots on purpose: the apps read it with
+    /// `@AppStorage(HubClient.pairingCodeKey)`, and SwiftUI does not
+    /// see outside changes to a UserDefaults key that contains a dot.
+    public static let pairingCodeKey = "pairingCode"
 
     /// The pairing code for this install, if the device is paired.
     public var pairingCode: String? {
@@ -131,6 +138,25 @@ public final class HubClient {
         /// Raw action string from the hub.
         public let action: String
 
+        private enum CodingKeys: String, CodingKey { case id, action }
+
+        public init(id: String, action: String) {
+            self.id = id
+            self.action = action
+        }
+
+        /// The id is accepted as a string or a number, so a hub that
+        /// sends numeric ids does not make the whole heartbeat fail.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let text = try? c.decode(String.self, forKey: .id) {
+                id = text
+            } else {
+                id = String(try c.decode(Int.self, forKey: .id))
+            }
+            action = try c.decode(String.self, forKey: .action)
+        }
+
         /// The known command, if the action is on the allowlist.
         /// Anything else is unsupported and must still be reported.
         public var knownCommand: DeviceCommand? {
@@ -144,6 +170,23 @@ public final class HubClient {
         public var reregister: Bool = false
         public var revoked: Bool = false
         public var commands: [PendingCommand] = []
+
+        private enum CodingKeys: String, CodingKey {
+            case reregister, revoked, commands
+        }
+
+        public init() {}
+
+        /// Every field is optional in the hub's answer. Swift's
+        /// automatic decoding would reject an answer that leaves any
+        /// of them out, and the caller would then drop the commands
+        /// that did arrive — so each one is read only if present.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            reregister = (try? c.decodeIfPresent(Bool.self, forKey: .reregister)) ?? false
+            revoked = (try? c.decodeIfPresent(Bool.self, forKey: .revoked)) ?? false
+            commands = (try? c.decodeIfPresent([PendingCommand].self, forKey: .commands)) ?? []
+        }
     }
 
     /// POST /api/mobile/heartbeat. Call once a minute while the app is
@@ -218,12 +261,6 @@ public final class HubClient {
         guard let data, !data.isEmpty else { return true }
         guard let text = String(data: data, encoding: .utf8) else { return false }
         return text.contains("ok")
-    }
-
-    @discardableResult
-    private func postJSON(url: URL, body: [String: Any]) async throws -> Int {
-        let (_, status) = try await postJSONWithData(url: url, body: body)
-        return status
     }
 
     private func postJSONWithData(url: URL, body: [String: Any]) async throws -> (Int, Data?) {

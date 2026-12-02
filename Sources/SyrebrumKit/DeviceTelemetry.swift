@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Network)
 import Network
+#endif
 
 #if canImport(UIKit)
 import UIKit
@@ -26,6 +28,7 @@ public enum DeviceTelemetry {
     }
 }
 
+#if canImport(Network)
 /// Tracks the current network kind for the heartbeat, using the same
 /// words Android sends: "offline", "wifi", "cellular", "vpn", "other".
 /// Start it once when the app launches; `kind` is safe to read from
@@ -70,3 +73,13 @@ public final class NetworkMonitor {
         monitor.start(queue: queue)
     }
 }
+#else
+/// Stand-in for platforms without Apple's Network framework (Linux,
+/// where the shared code is compiled and unit-tested). Not used by the
+/// apps.
+public final class NetworkMonitor {
+    public static let shared = NetworkMonitor()
+    public var kind: String { "other" }
+    public func start() {}
+}
+#endif

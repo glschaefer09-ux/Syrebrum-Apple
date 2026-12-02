@@ -15,5 +15,10 @@ let package = Package(
             name: "SyrebrumKit",
             path: "Sources/SyrebrumKit"
         ),
+        .testTarget(
+            name: "SyrebrumKitTests",
+            dependencies: ["SyrebrumKit"],
+            path: "Tests/SyrebrumKitTests"
+        ),
     ]
 )

@@ -20,6 +20,9 @@ struct SyrebrumWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        // Keep the link policy on the current hub: after pairing with a
+        // different computer its pages must stay inside the WebView.
+        context.coordinator.hubHost = hubHost
         // Sign out when the token changes: clear the phone page's
         // stored code and session, exactly like Android does.
         if context.coordinator.lastSignOutToken != signOutToken {
@@ -41,12 +44,24 @@ struct SyrebrumWebView: NSViewRepresentable {
         }
     }
 
+    /// Remove everything the phone page stored on this device
+    /// (localStorage, cookies, cache). Used when the pairing is
+    /// forgotten: the WebView is taken off screen at the same moment,
+    /// so a script run inside the page cannot be relied on.
+    static func clearWebsiteData() {
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+            modifiedSince: .distantPast,
+            completionHandler: {}
+        )
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(hubHost: hubHost, reloadToken: reloadToken, signOutToken: signOutToken)
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
-        let hubHost: String
+        var hubHost: String
         var lastLoadedURL: URL?
         var lastReloadToken: UUID
         var lastSignOutToken: UUID

@@ -66,6 +66,13 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- Without a launch screen entry iOS runs the app letterboxed at
+	     an old iPhone size instead of full screen. -->
+	<key>UILaunchScreen</key>
+	<dict/>
+	<!-- Shown the first time the app reaches a computer on the Wi-Fi. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Syrebrum connects to your own computer on your network.</string>
 	<!-- No custom encryption: only standard TLS/plain http. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>

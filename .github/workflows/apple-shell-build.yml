@@ -1,4 +1,4 @@
-name: Build
+name: Apple shell build
 
 # This workflow is the test path for the Swift code: there is no Xcode
 # on the Linux dev VM, so every push and pull request builds both apps
@@ -9,6 +9,14 @@ on:
   pull_request:
 
 jobs:
+  test-kit:
+    name: SyrebrumKit unit tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        run: swift test
+
   build-ios:
     name: Build iOS app (simulator)
     runs-on: macos-latest
@@ -27,7 +35,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build
+      - name: Apple shell build
         run: |
           xcodebuild build \
             -project Apps/macOS/Syrebrum.xcodeproj \

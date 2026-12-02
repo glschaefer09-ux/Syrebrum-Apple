@@ -27,7 +27,11 @@ public struct HubConfiguration: Codable, Equatable, Sendable {
 
     public var baseURL: URL? {
         guard isConfigured else { return nil }
-        return URL(string: http://\(host):\(port)")
+        let trimmed = host.trimmingCharacters(in: .whitespaces)
+        // An IPv6 literal needs brackets in a URL.
+        let hostPart = trimmed.contains(":") && !trimmed.hasPrefix("[")
+            ? "[\(trimmed)]" : trimmed
+        return URL(string: "http://\(hostPart):\(port)")
     }
 
     /// The phone page the WebView loads: /phone/index.html on the hub.
