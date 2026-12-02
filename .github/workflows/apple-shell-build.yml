@@ -1,0 +1,35 @@
+name: Build
+
+# This workflow is the test path for the Swift code: there is no Xcode
+# on the Linux dev VM, so every push and pull request builds both apps
+# on a macOS runner. Signing is disabled — these are starter builds,
+# not releases.
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-ios:
+    name: Build iOS app (simulator)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for simulator
+        run: |
+          xcodebuild build \
+            -project Apps/iOS/Syrebrum.xcodeproj \
+            -scheme Syrebrum \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+  build-macos:
+    name: Build macOS app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          xcodebuild build \
+            -project Apps/macOS/Syrebrum.xcodeproj \
+            -scheme Syrebrum \
+            CODE_SIGNING_ALLOWED=NO

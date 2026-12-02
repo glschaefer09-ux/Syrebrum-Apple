@@ -11,3 +11,15 @@ DerivedData/
 # OS
 .DS_Store
 Thumbs.db
+
+# Xcode projects (Apps/iOS, Apps/macOS)
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.ipa
+*.dSYM
+*.dSYM.zip
+
+# Signing material (never commit)
+*.p12
+*.mobileprovision
