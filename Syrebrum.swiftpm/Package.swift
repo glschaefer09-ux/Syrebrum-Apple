@@ -43,7 +43,7 @@ let package = Package(
         .executableTarget(
             name: "AppModule",
             path: ".",
-            exclude: ["Info.plist", "AppIcon.xcassets"]
+            exclude: ["Info.plist"]
         )
     ]
 )
