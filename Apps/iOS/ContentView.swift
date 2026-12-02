@@ -104,11 +104,6 @@ struct ContentView: View {
         // devices API needs the pairing code, so there is nothing to
         // send. The phone page itself still loads.
         guard client.pairingCode?.isEmpty == false else { return }
-        do {
-            try await client.register()
-        } catch {
-            show(error)
-        }
         while !Task.isCancelled {
             do {
                 let response = try await client.sendHeartbeat(
@@ -116,9 +111,6 @@ struct ContentView: View {
                     network: NetworkMonitor.shared.kind
                 )
                 shownError = nil
-                if response.reregister {
-                    try? await client.register()
-                }
                 if response.revoked {
                     // The hub removed this device. Back to the pairing
                     // screen, exactly like Android.
@@ -155,6 +147,7 @@ struct ContentView: View {
         guard let command = pending.knownCommand else {
             try? await client.reportCommandResult(
                 commandId: pending.id,
+                ok: false,
                 result: DeviceCommand.unsupportedResult(action: pending.action)
             )
             return
