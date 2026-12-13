@@ -138,3 +138,25 @@ final class HeartbeatDecodingTests: XCTestCase {
                        "not supported in this app version: reboot")
     }
 }
+
+/// The devices API contract, as the Android app and the hub have it.
+final class DevicesAPITests: XCTestCase {
+    func testHeartbeatAddressCarriesTheDeviceID() {
+        let c = HubConfiguration(host: "192.168.0.20", port: 6580)
+        XCTAssertEqual(HubClient.heartbeatURL(configuration: c, deviceID: "abc123def456")?.absoluteString,
+                       "http://192.168.0.20:6580/api/mobile/abc123def456/heartbeat")
+        XCTAssertNil(HubClient.heartbeatURL(configuration: c, deviceID: ""))
+        XCTAssertNil(HubClient.heartbeatURL(configuration: HubConfiguration(), deviceID: "abc"))
+    }
+
+    func testRegisterAnswer() {
+        func id(_ json: String) -> String? {
+            HubClient.acceptedDeviceID(from: Data(json.utf8), proposed: "proposed0001")
+        }
+        XCTAssertEqual(id(#"{"ok":true,"device_id":"hubchosen001"}"#), "hubchosen001")
+        XCTAssertEqual(id(#"{"ok":true}"#), "proposed0001")
+        XCTAssertNil(id(#"{"ok":false,"error":"bad code"}"#))
+        XCTAssertNil(id("not json"))
+        XCTAssertNil(HubClient.acceptedDeviceID(from: nil, proposed: "x"))
+    }
+}

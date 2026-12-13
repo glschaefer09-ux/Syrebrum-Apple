@@ -79,18 +79,21 @@ on private IPs, exactly like the Android app.
   loopback or a private IP, stores the code, and loads the phone page
   with the `#code=` fragment so the page has it too. Replacing an
   existing pairing asks first, with Android's exact wording.
-- On launch the app registers with the hub
-  (`POST /api/mobile/register`: device id, name, platform, OS version,
-  app version), then sends a heartbeat every minute while it is in the
-  foreground (`POST /api/mobile/heartbeat`: base, code, battery,
-  network, app version). Every call carries the pairing code as a
-  Bearer token.
+- When paired, the app registers with the hub
+  (`POST /api/mobile/register`: a proposed device id, name, model,
+  platform, OS version, app version; the hub answers
+  `{"ok": true, "device_id": ...}`), then sends a heartbeat every
+  minute while it is in the foreground
+  (`POST /api/mobile/<device id>/heartbeat`: battery, network, app
+  version). Every call carries the pairing code as a Bearer token and
+  nowhere else. This is the contract in `jarvas-orus/android`
+  `DeviceLink.kt` and in the hub's routes.
 - The hub may answer a heartbeat with `reregister` (register again),
   `revoked` (back to the pairing screen), and/or a list of commands.
   The allowlist is fixed: `ping`, `refresh`, `sign_out`. Anything else
   is reported as `not supported in this app version: <action>`, never
-  executed. Results go to `POST /api/mobile/commands/{id}/result`
-  (`pong`, `reloaded`, `signed out`).
+  executed. Results go to `POST /api/mobile/commands/{id}/result` as
+  `{"ok", "result"}` (`pong`, `reloaded`, `signed out`).
 - Links: `http`, `https`, `mailto` and `tel` open in the matching app;
   every other scheme is blocked. The "Talk to Ziggy" link points to
   `https://muse.ai`. The only incoming deep link is `syrebrum://pair`.
@@ -100,6 +103,15 @@ on private IPs, exactly like the Android app.
 The devices API, pairing flow, link policy and even the dialog wording
 were verified against the real Android app (`ai.crosspc.syrebrum`
 0.2.0, from the APK) — the Apple apps match it, not a description of
+it.
+
+## One app, any hub
+
+The app is not tied to one product build. It pairs with whichever
+computer's phone link it is given, so the same app works with a
+customer's Syrebrum and with CCD's own CCD Forge copy: the link carries
+the address and the port, and both serve the same phone page and
+devices API. It holds one pairing at a time and asks before replacing
 it.
 
 ## App Transport Security

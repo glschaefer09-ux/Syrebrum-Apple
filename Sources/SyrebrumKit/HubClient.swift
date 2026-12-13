@@ -8,12 +8,12 @@ import FoundationNetworking
 /// Verified against the real Android app (`ai.crosspc.syrebrum`
 /// 0.2.0, from the APK) — these are the exact endpoints, bodies and
 /// responses, not guesses from the `/api/mobile/*` pattern:
-/// - POST /api/mobile/register on launch
-/// - POST /api/mobile/heartbeat every minute (60,000 ms on Android)
+/// - POST /api/mobile/register (when the hub has no id for this install)
+/// - POST /api/mobile/<device id>/heartbeat every minute
 /// - POST /api/mobile/commands/{id}/result for command results
 ///
 /// Every call sends `Authorization: Bearer <pairing code>` and the
-/// pairing code is also in the heartbeat/report bodies. The app never
+/// pairing code is never put in a body or an address. The app never
 /// talks to the relay (port 5563). Everything goes through the hub's
 /// HTTP API on port 5580, over plain http on private IPs.
 public final class HubClient {
@@ -23,7 +23,15 @@ public final class HubClient {
     public let osVersion: String
 
     private let session: URLSession
-    private let deviceID: String
+    /// UserDefaults key for the device id the hub knows this install by.
+    static let deviceIDKey = "deviceID"
+
+    /// The hub's id for this install; empty until the hub has
+    /// accepted a registration.
+    public private(set) var deviceID: String {
+        get { UserDefaults.standard.string(forKey: Self.deviceIDKey) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: Self.deviceIDKey) }
+    }
 
     /// UserDefaults key for the pairing code (the `#code=` value from
     /// the phone link). The phone page stores the same code in the
@@ -70,16 +78,6 @@ public final class HubClient {
         self.deviceName = deviceName
         self.osVersion = osVersion
         self.session = session
-
-        // Stable per-install device id, like Android's (a UUID).
-        let key = "syrebrum.deviceID"
-        if let saved = UserDefaults.standard.string(forKey: key) {
-            deviceID = saved
-        } else {
-            let fresh = UUID().uuidString
-            UserDefaults.standard.set(fresh, forKey: key)
-            deviceID = fresh
-        }
     }
 
     // MARK: - Errors
@@ -106,27 +104,50 @@ public final class HubClient {
 
     // MARK: - Register
 
-    /// POST /api/mobile/register. Call once on launch (and again when a
-    /// heartbeat answers `reregister: true`).
-    ///
-    /// Android's body: platform "android", name (manufacturer + model),
-    /// os_version "Android <version>", app_version, device_id.
-    /// Success is a 2xx response whose body contains "ok".
+    /// POST /api/mobile/register. Same contract as the Android app
+    /// (jarvas-orus/android DeviceLink.kt): the app proposes a short
+    /// id, the hub answers {"ok": true, "device_id": "..."} and the id
+    /// the hub returns is the one used from then on.
     public func register() async throws {
         guard let url = configuration.mobileAPIBaseURL?.appendingPathComponent("register") else {
             throw HubError.notConfigured
         }
+        let proposed = String(UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            .lowercased().prefix(12))
         let body: [String: Any] = [
-            "device_id": deviceID,
+            "device_id": proposed,
             "name": deviceName,
+            "model": deviceName,
             "platform": platform,
             "os_version": osVersion,
             "app_version": appVersion,
         ]
         let (status, data) = try await postJSONWithData(url: url, body: body)
-        guard (200..<300).contains(status), bodyIsOK(data) else {
-            throw HubError.httpStatus(status)
+        guard (200..<300).contains(status) else { throw HubError.httpStatus(status) }
+        guard let accepted = Self.acceptedDeviceID(from: data, proposed: proposed) else {
+            throw HubError.invalidResponse
         }
+        deviceID = accepted
+    }
+
+    /// The device id to keep after a register answer, or nil when the
+    /// hub did not say {"ok": true}.
+    static func acceptedDeviceID(from data: Data?, proposed: String) -> String? {
+        guard let data,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["ok"] as? Bool == true
+        else { return nil }
+        if let id = json["device_id"] as? String, !id.isEmpty { return id }
+        return proposed
+    }
+
+    /// The heartbeat address for a device: /api/mobile/<id>/heartbeat.
+    /// The device id is part of the path.
+    public static func heartbeatURL(configuration: HubConfiguration, deviceID: String) -> URL? {
+        guard !deviceID.isEmpty else { return nil }
+        return configuration.mobileAPIBaseURL?
+            .appendingPathComponent(deviceID)
+            .appendingPathComponent("heartbeat")
     }
 
     // MARK: - Heartbeat
@@ -189,34 +210,40 @@ public final class HubClient {
         }
     }
 
-    /// POST /api/mobile/heartbeat. Call once a minute while the app is
-    /// running. Android's body: base (hub base URL), code (pairing
-    /// code), battery, network, app_version.
+    /// POST /api/mobile/<device id>/heartbeat. Call once a minute
+    /// while the app is running. Registers first if the hub has not
+    /// given this install an id yet. Body, as on Android: battery
+    /// (left out when unknown), network, app_version.
     public func sendHeartbeat(battery: Int = -1, network: String = "other") async throws -> HeartbeatResponse {
-        guard let url = configuration.mobileAPIBaseURL?.appendingPathComponent("heartbeat") else {
+        guard configuration.isConfigured else { throw HubError.notConfigured }
+        guard let code = pairingCode, !code.isEmpty else { throw HubError.notPaired }
+        if deviceID.isEmpty { try await register() }
+        guard let url = Self.heartbeatURL(configuration: configuration, deviceID: deviceID) else {
             throw HubError.notConfigured
         }
-        guard let code = pairingCode, !code.isEmpty else { throw HubError.notPaired }
-        let body: [String: Any] = [
-            "base": configuration.baseURL?.absoluteString ?? "",
-            "code": code,
-            "battery": battery,
+        var body: [String: Any] = [
             "network": network,
             "app_version": appVersion,
         ]
+        if (0...100).contains(battery) { body["battery"] = battery }
         let (status, data) = try await postJSONWithData(url: url, body: body)
         guard (200..<300).contains(status) else { throw HubError.httpStatus(status) }
         guard let data, !data.isEmpty else { return HeartbeatResponse() }
-        return (try? JSONDecoder().decode(HeartbeatResponse.self, from: data))
+        let response = (try? JSONDecoder().decode(HeartbeatResponse.self, from: data))
             ?? HeartbeatResponse()
+        if response.reregister {
+            // The hub no longer knows this id: drop it, the next
+            // heartbeat registers again (same as Android).
+            deviceID = ""
+        }
+        return response
     }
 
     // MARK: - Command results
 
-    /// POST /api/mobile/commands/{id}/result. Android's body: base,
-    /// code, commandId, result. Success is a 2xx response whose body
-    /// contains "ok".
-    public func reportCommandResult(commandId: String, result: String) async throws {
+    /// POST /api/mobile/commands/{id}/result. Body, as on Android:
+    /// ok (did the command run) and result (at most 500 characters).
+    public func reportCommandResult(commandId: String, ok: Bool = true, result: String) async throws {
         guard let baseURL = configuration.mobileAPIBaseURL else {
             throw HubError.notConfigured
         }
@@ -226,15 +253,11 @@ public final class HubClient {
             .appendingPathComponent(commandId)
             .appendingPathComponent("result")
         let body: [String: Any] = [
-            "base": configuration.baseURL?.absoluteString ?? "",
-            "code": code,
-            "commandId": commandId,
-            "result": result,
+            "ok": ok,
+            "result": String(result.prefix(500)),
         ]
-        let (status, data) = try await postJSONWithData(url: url, body: body)
-        guard (200..<300).contains(status), bodyIsOK(data) else {
-            throw HubError.httpStatus(status)
-        }
+        let (status, _) = try await postJSONWithData(url: url, body: body)
+        guard (200..<300).contains(status) else { throw HubError.httpStatus(status) }
     }
 
     // MARK: - Sign out
@@ -245,7 +268,7 @@ public final class HubClient {
     /// pairing. The app must also clear the phone page's localStorage
     /// (see PhonePageBridge.signOutScript).
     public func forgetDevice() {
-        UserDefaults.standard.removeObject(forKey: "syrebrum.deviceID")
+        UserDefaults.standard.removeObject(forKey: Self.deviceIDKey)
         Self.clearPairingCode()
     }
 
@@ -253,14 +276,6 @@ public final class HubClient {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
-    }
-
-    /// Android checks the response body for "ok" on register and on
-    /// command results. An empty body with a 2xx status also counts.
-    private func bodyIsOK(_ data: Data?) -> Bool {
-        guard let data, !data.isEmpty else { return true }
-        guard let text = String(data: data, encoding: .utf8) else { return false }
-        return text.contains("ok")
     }
 
     private func postJSONWithData(url: URL, body: [String: Any]) async throws -> (Int, Data?) {
