@@ -1,85 +1,63 @@
-# Syrebrum iPad app
+# Syrebrum for iPhone, iPad and Mac
 
-SwiftUI app for iPad, built as a **Swift Playgrounds app package** (`Syrebrum.swiftpm`).
-All code is written and checked on the PC; the iPad only runs it.
+One app, built with Xcode: a universal iPhone/iPad app (`Apps/iOS`) and a Mac
+app (`Apps/macOS`) that share one Swift package, `SyrebrumKit`.
+
+**What it is today:** each app is a native shell around the phone page your own
+Syrebrum computer serves (`/phone/index.html` on port 5580). The shell handles
+pairing, registers the device with the computer, checks in once a minute and
+runs the small set of commands the computer may send (`ping`, `refresh`,
+`sign_out`). Native Fleet, Approvals, Chat and Activity screens are planned and
+not built yet.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `Syrebrum.swiftpm/` | The app. Open this folder in Swift Playgrounds on the iPad. |
-| `Syrebrum.swiftpm/Package.swift` | Playgrounds manifest (name, bundle id, icon, orientations). |
-| `Syrebrum.swiftpm/SyrebrumApp.swift` | App entry point. |
-| `Syrebrum.swiftpm/ContentView.swift` | Main screen: task input, result, local history. |
-| `Syrebrum.swiftpm/HistoryItem.swift` | Saved task record. |
-| `Syrebrum.swiftpm/PairedServer.swift` | The paired computer (address + access code) and its Keychain storage; parses the pairing link. |
-| `Syrebrum.swiftpm/SyrebrumClient.swift` | HTTP client for the computer: `/api/node/hello`, `/api/status`, `/api/chat`. |
-| `Syrebrum.swiftpm/ServerConnection.swift` | App-wide connection state and the chat session id. |
-| `Syrebrum.swiftpm/SettingsView.swift` | Pair, test and forget the computer. |
-| `Syrebrum.swiftpm/Info.plist` | Extra Info.plist keys merged by Playgrounds: allows plain http on the local network. |
-| `.github/workflows/ios-build.yml` | GitHub Actions: compiles `Syrebrum.swiftpm` with xcodebuild for the iPad simulator on every push. |
+| `Apps/iOS/` | Universal iPhone/iPad app (Xcode project). This is the app that ships. |
+| `Apps/macOS/` | Mac app (Xcode project). |
+| `Sources/SyrebrumKit/` | Shared code: hub client, pairing, link policy, phone-page bridge. |
+| `Tests/SyrebrumKitTests/` | Unit tests for the shared code (`swift test`). |
+| `Apps/README.md` | How the apps work: pairing, the device link, link handling. |
+| `docs/devices-api-contract.md` | The verified contract with the computer. One source of truth. |
+| `docs/` | App Store metadata draft, privacy page, landing page. **Out of date: do not submit as written.** |
+| `Archive/Syrebrum.swiftpm/` | The earlier Swift Playgrounds iPad app. Not built, not shipped; kept as reference for native chat, history and Keychain pairing. |
 
-## Workflow
+## Build and test
 
-1. Edit code on the PC, commit, push to GitHub.
-2. GitHub Actions compiles it on a macOS runner. Red build = fix on the PC before touching the iPad.
-3. On the iPad, pull the repo in **Working Copy**, then open `Syrebrum.swiftpm` in Swift Playgrounds
-   (Files app, long-press the folder, Open in Playgrounds) and tap Run.
+Nothing here needs a Mac on your desk. Every push and pull request runs on a
+GitHub macOS runner (`.github/workflows/apple-shell-build.yml`):
 
-## Pairing with the computer
+- `swift test` for SyrebrumKit
+- the iPhone/iPad app, built for the simulator
+- the Mac app
 
-The app talks to Syrebrum on the PC over the same contract as the phone page and the Android shell:
-plain http on the trusted Wi-Fi, the access code as a Bearer token in the Authorization header,
-`POST /api/chat` with `{"message", "session_id"}`, answers as `{"ok", "reply", "session_id"}`.
+CI runs on `macos-26` because App Store Connect only accepts uploads built with
+Xcode 26 and the iOS 26 SDK.
 
-1. On the computer: Syrebrum, Settings, Remote access, turn on "Let my other devices reach this
-   computer", then copy the Home Wi-Fi link (it looks like `http://192.168.0.x:5580/phone/index.html#code=...`).
-2. On the iPad: open the app, tap the gear, paste the link, tap "Save and test connection".
-3. Type a task and tap "Send to Syrebrum". "Demo" still runs the offline simulation.
+## TestFlight
 
-The address and code live in this iPad's Keychain only (never synced, never backed up off the device).
-Nothing in this repo names a real computer: the address is always typed by the owner.
+`.github/workflows/appstore.yml` archives `Apps/iOS`, signs it and uploads to
+TestFlight, on a manual run or a version tag such as `v1.0.0`. It has not been
+run end to end yet. Before it can:
 
-## App Store / TestFlight submission
+1. Apple Developer Program membership is active (paid).
+2. The bundle ID is registered (the projects use `ai.crosspc.syrebrum` and
+   `ai.crosspc.syrebrum.mac`, matching the Android app) and an app record exists
+   in App Store Connect.
+3. These repository secrets are set. Signing material lives only there, never in
+   code, commits or chat: `APPLE_DISTRIBUTION_CERT_BASE64`,
+   `APPLE_DISTRIBUTION_CERT_PASSWORD`, `APPLE_PROV_PROFILE_BASE64`,
+   `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID`, `ASC_API_KEY_BASE64`, `APPLE_TEAM_ID`.
+4. The listing in `docs/` is rewritten to match the build being submitted.
 
-The `appstore.yml` workflow archives, signs and uploads to TestFlight.
-It runs on a manual trigger or when you push a tag like `v1.0.0`.
+Nothing is submitted, and no public listing changes, without Graham's approval
+of the exact build and copy.
 
-### One-time GitHub secrets to add
+## Known gaps
 
-Go to **Settings → Secrets and variables → Actions → New repository secret**
-for each of these:
-
-| Secret | How to get it |
-|---|---|
-| `APPLE_DISTRIBUTION_CERT_BASE64` | On a Mac: Keychain Access → export your Apple Distribution cert as a `.p12`, then `base64 -i cert.p12 \| pbcopy` |
-| `APPLE_DISTRIBUTION_CERT_PASSWORD` | The password you set when exporting the `.p12` |
-| `APPLE_PROV_PROFILE_BASE64` | Download the App Store distribution provisioning profile from developer.apple.com, then `base64 -i profile.mobileprovision \| pbcopy` |
-| `ASC_API_KEY_ID` | App Store Connect → Users and Access → Integrations → App Store Connect API → Key ID |
-| `ASC_API_ISSUER_ID` | Same page → Issuer ID (UUID at the top) |
-| `ASC_API_KEY_BASE64` | Download the `.p8` key (one-time), then `base64 -i AuthKey_xxx.p8 \| pbcopy` |
-| `APPLE_TEAM_ID` | developer.apple.com → Account → Membership → Team ID (10 characters) |
-
-### Before first submission
-
-1. Register the bundle ID `com.chefcoindevelopers.syrebrum` at
-   developer.apple.com → Certificates, IDs & Profiles → Identifiers.
-2. Create an App Store distribution provisioning profile for that ID.
-3. Create the app in App Store Connect (name: **Syrebrum**, primary language,
-   bundle ID as above, SKU of your choice).
-
-### Release a new build
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-GitHub Actions will archive, sign and push to TestFlight automatically.
-Check App Store Connect → TestFlight for processing status (usually 5–10 min).
-
-## Notes
-
-- Minimum iPadOS 17.
-- App icon: 1024×1024 PNG at `AppIcon.xcassets/AppIcon.appiconset/AppIcon.png`.
-- `.swiftpm/` state folders and build output are ignored by git.
+- The Mac app cannot register with the computer yet: the hub accepts `android`
+  and `ios` only (see `docs/devices-api-contract.md`).
+- The check-in runs in the foreground only.
+- No loading or failure screen when the computer is unreachable.
+- The pairing code is stored in UserDefaults, not the Keychain.
