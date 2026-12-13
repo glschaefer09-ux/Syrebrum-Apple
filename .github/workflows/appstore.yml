@@ -1,5 +1,9 @@
 name: App Store / TestFlight upload
 
+# Builds the universal iPhone/iPad app in Apps/iOS (the one app that ships).
+# Uploads must be built with Xcode 26 / the iOS 26 SDK, so this runs on macos-26.
+# Not yet run end to end: it needs the signing secrets below.
+#
 # Runs manually (Actions → Run workflow) or on a version tag like v1.0.0.
 # Pushes a signed IPA to TestFlight so you can test on a real device and
 # eventually promote it to the App Store from App Store Connect.
@@ -23,7 +27,7 @@ on:
 jobs:
   upload:
     name: Archive, sign and upload to TestFlight
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
 
     steps:
@@ -71,10 +75,10 @@ jobs:
       - name: Build archive
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        working-directory: Syrebrum.swiftpm
         run: |
           set -o pipefail
           xcodebuild \
+            -project Apps/iOS/Syrebrum.xcodeproj \
             -scheme Syrebrum \
             -destination 'generic/platform=iOS' \
             archive \
